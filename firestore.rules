@@ -1,0 +1,676 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything not explicitly allowed below.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitives ----------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(key) {
+      return key is string && key.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function hasRoleDoc(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function userDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function roleOf(uid) {
+      return userDoc(uid).role;
+    }
+
+    function isWorkingPro(uid) {
+      return hasRoleDoc(uid) && userDoc(uid).workingProfessional == true;
+    }
+
+    function isValidRole(role) {
+      return role in ['STUDENT', 'TEACHER', 'SKILL_SHARER'];
+    }
+
+    function isValidDivision(division) {
+      return division in ['HOME_TUTORING', 'SKILL_SHARE'];
+    }
+
+    function isValidStatus(status) {
+      return status in ['PENDING', 'ACCEPTED', 'DECLINED', 'COMPLETED', 'CANCELLED'];
+    }
+
+    function isValidNoteType(noteType) {
+      return noteType in ['HOMEWORK', 'MENTOR_FEEDBACK', 'STUDENT_REFLECTION'];
+    }
+
+    function isValidVerificationDocType(t) {
+      return t in ['GOVERNMENT_ID', 'ACADEMIC_DEGREE', 'TEACHING_CERTIFICATE', 'EMPLOYMENT_BADGE'];
+    }
+
+    function isValidVerificationStatus(s) {
+      return s in ['NONE', 'PENDING_REVIEW', 'CHECKLIST_COMPLETE'];
+    }
+
+    function isValidWalletTxType(t) {
+      return t in ['EARN_GOAL', 'EARN_STREAK', 'EARN_REFERRAL', 'REDEEM_PERK'];
+    }
+
+    function isValidReferralStatus(s) {
+      return s in ['PENDING', 'REFERRED', 'INTERVIEWING', 'HIRED', 'DECLINED', 'CANCELLED'];
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isTwoMemberPair(list) {
+      return list is list &&
+             list.size() == 2 &&
+             list[0] is string &&
+             list[1] is string &&
+             list[0] != list[1];
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             isBoundedString(data.fullName, 2, 60) &&
+             data.handle is string && data.handle.size() >= 3 && data.handle.size() <= 32 &&
+             data.handle.matches('^[a-z0-9._\\-]+$') &&
+             isValidRole(data.role) &&
+             isValidDivision(data.primaryDivision) &&
+             (!('specialty' in data) || (data.specialty is string && data.specialty.size() <= 80)) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 240)) &&
+             (!('city' in data) || (data.city is string && data.city.size() <= 60)) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 24)) &&
+             (!('headline' in data) || (data.headline is string && data.headline.size() <= 80)) &&
+             (!('experienceYears' in data) || (data.experienceYears is int && data.experienceYears >= 0 && data.experienceYears <= 60)) &&
+             (!('portfolioUrl' in data) || (data.portfolioUrl is string && data.portfolioUrl.size() <= 200)) &&
+             (!('workingProfessional' in data) || data.workingProfessional is bool) &&
+             (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 80)) &&
+             (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 80)) &&
+             (!('workDomain' in data) || (data.workDomain is string && data.workDomain.size() <= 80)) &&
+             (!('xpPoints' in data) || (data.xpPoints is int && data.xpPoints >= 0)) &&
+             (!('streakCount' in data) || (data.streakCount is int && data.streakCount >= 0)) &&
+             (!('longestStreak' in data) || (data.longestStreak is int && data.longestStreak >= 0)) &&
+             (!('lastGoalDate' in data) || (data.lastGoalDate is string && data.lastGoalDate.size() <= 10)) &&
+             (!('perkBalance' in data) || (data.perkBalance is int && data.perkBalance >= 0)) &&
+             (!('lifetimePerkEarned' in data) || (data.lifetimePerkEarned is int && data.lifetimePerkEarned >= 0)) &&
+             (!('unlockedBadges' in data) || (data.unlockedBadges is list && data.unlockedBadges.size() <= 30)) &&
+             (!('redeemedPerks' in data) || (data.redeemedPerks is list && data.redeemedPerks.size() <= 30)) &&
+             (!('verificationStatus' in data) || isValidVerificationStatus(data.verificationStatus)) &&
+             data.avatarColorIndex is int && data.avatarColorIndex >= 0 && data.avatarColorIndex <= 4 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDelta(field, maxIncrease) {
+      return !(field in incoming()) ||
+             !(field in existing()) ||
+             (incoming()[field] - existing()[field] <= maxIncrease);
+    }
+
+    function isValidVerification(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             isValidVerificationDocType(data.documentType) &&
+             isBoundedString(data.issuer, 2, 80) &&
+             isBoundedString(data.maskedNumber, 2, 32) &&
+             (!('expiryDate' in data) || (data.expiryDate is string && data.expiryDate.size() <= 24)) &&
+             (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 120)) &&
+             (!('localPreviewUri' in data) || (data.localPreviewUri is string && data.localPreviewUri.size() <= 500)) &&
+             data.checklistReadable is bool &&
+             data.checklistNameMatches is bool &&
+             data.checklistValidDate is bool &&
+             data.checklistCompleted is bool &&
+             data.status in ['PENDING_REVIEW', 'CHECKLIST_COMPLETE'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDailyProgress(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             isValidDateKey(data.dateKey) &&
+             data.completedGoalIds is list && data.completedGoalIds.size() <= 12 &&
+             data.xpEarnedToday is int && data.xpEarnedToday >= 0 && data.xpEarnedToday <= 500 &&
+             data.creditsEarnedToday is int && data.creditsEarnedToday >= 0 && data.creditsEarnedToday <= 500 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWalletTx(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             isValidWalletTxType(data.type) &&
+             isBoundedString(data.title, 2, 100) &&
+             data.amount is int && data.amount != 0 && data.amount >= -500 && data.amount <= 500 &&
+             data.balanceAfter is int && data.balanceAfter >= 0 &&
+             (!('referenceId' in data) || (data.referenceId is string && data.referenceId.size() <= 128)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidReferral(data) {
+      return data.ownerId is string && data.ownerId.size() <= 128 &&
+             isBoundedString(data.ownerName, 2, 60) &&
+             data.ownerAvatarColorIndex is int && data.ownerAvatarColorIndex >= 0 && data.ownerAvatarColorIndex <= 4 &&
+             isBoundedString(data.companyName, 2, 80) &&
+             isBoundedString(data.jobTitle, 3, 80) &&
+             isBoundedString(data.category, 2, 40) &&
+             isBoundedString(data.location, 2, 60) &&
+             isBoundedString(data.workMode, 2, 30) &&
+             isBoundedString(data.experienceLevel, 2, 40) &&
+             isBoundedString(data.perkBonusLabel, 2, 60) &&
+             data.perkCreditsReward is int && data.perkCreditsReward >= 10 && data.perkCreditsReward <= 500 &&
+             isBoundedString(data.description, 10, 600) &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReferralRequest(data) {
+      return isValidId(data.referralId) &&
+             isBoundedString(data.companyName, 2, 80) &&
+             isBoundedString(data.jobTitle, 3, 80) &&
+             data.ownerId is string && data.ownerId.size() <= 128 &&
+             isBoundedString(data.ownerName, 2, 60) &&
+             data.requesterId is string && data.requesterId.size() <= 128 &&
+             isBoundedString(data.requesterName, 2, 60) &&
+             data.ownerId != data.requesterId &&
+             isTwoMemberPair(data.memberUids) &&
+             data.ownerId in data.memberUids &&
+             data.requesterId in data.memberUids &&
+             isBoundedString(data.introNote, 5, 400) &&
+             (!('portfolioUrl' in data) || (data.portfolioUrl is string && data.portfolioUrl.size() <= 200)) &&
+             isValidReferralStatus(data.status) &&
+             data.rewardAwarded is bool &&
+             data.perkCreditsReward is int && data.perkCreditsReward >= 10 && data.perkCreditsReward <= 500 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidListing(data) {
+      return data.ownerId is string && data.ownerId.size() <= 128 &&
+             isBoundedString(data.ownerName, 2, 60) &&
+             data.ownerRole in ['TEACHER', 'SKILL_SHARER'] &&
+             data.ownerAvatarColorIndex is int && data.ownerAvatarColorIndex >= 0 && data.ownerAvatarColorIndex <= 4 &&
+             isValidDivision(data.division) &&
+             ((data.ownerRole == 'TEACHER' && data.division == 'HOME_TUTORING') ||
+              (data.ownerRole == 'SKILL_SHARER' && data.division == 'SKILL_SHARE')) &&
+             isBoundedString(data.title, 4, 80) &&
+             isBoundedString(data.category, 2, 40) &&
+             isBoundedString(data.description, 10, 500) &&
+             isBoundedString(data.level, 2, 30) &&
+             isBoundedString(data.format, 2, 30) &&
+             isBoundedString(data.durationLabel, 2, 30) &&
+             isBoundedString(data.feeLabel, 2, 30) &&
+             (!('amount' in data) || (data.amount is int && data.amount >= 0 && data.amount <= 100000)) &&
+             (!('location' in data) || (data.location is string && data.location.size() <= 80)) &&
+             (!('mode' in data) || data.mode in ['ONLINE', 'OFFLINE', 'HYBRID']) &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSession(data) {
+      return isValidId(data.listingId) &&
+             isBoundedString(data.listingTitle, 2, 80) &&
+             isBoundedString(data.listingCategory, 2, 40) &&
+             data.hostId is string && data.hostId.size() <= 128 &&
+             isBoundedString(data.hostName, 2, 60) &&
+             data.hostAvatarColorIndex is int && data.hostAvatarColorIndex >= 0 && data.hostAvatarColorIndex <= 4 &&
+             data.requesterId is string && data.requesterId.size() <= 128 &&
+             isBoundedString(data.requesterName, 2, 60) &&
+             data.requesterAvatarColorIndex is int && data.requesterAvatarColorIndex >= 0 && data.requesterAvatarColorIndex <= 4 &&
+             data.hostId != data.requesterId &&
+             isTwoMemberPair(data.memberUids) &&
+             data.hostId in data.memberUids &&
+             data.requesterId in data.memberUids &&
+             isValidDivision(data.division) &&
+             isBoundedString(data.preferredSlot, 4, 60) &&
+             data.message is string && data.message.size() <= 300 &&
+             isValidStatus(data.status) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSessionNote(data) {
+      return isValidId(data.sessionId) &&
+             data.authorId is string && data.authorId.size() <= 128 &&
+             isBoundedString(data.authorName, 2, 60) &&
+             isValidRole(data.authorRole) &&
+             isTwoMemberPair(data.memberUids) &&
+             isValidNoteType(data.noteType) &&
+             isBoundedString(data.content, 4, 500) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // ---------- /users/{userId} (Private RBAC Profile + Extended Details) ----------
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'fullName', 'handle', 'role',
+                         'primaryDivision', 'avatarColorIndex', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'fullName', 'handle', 'role', 'primaryDivision',
+                         'specialty', 'bio', 'avatarColorIndex',
+                         'city', 'phone', 'headline', 'experienceYears', 'portfolioUrl',
+                         'workingProfessional', 'companyName', 'jobTitle', 'workDomain',
+                         'xpPoints', 'streakCount', 'longestStreak', 'lastGoalDate',
+                         'perkBalance', 'lifetimePerkEarned', 'unlockedBadges', 'redeemedPerks',
+                         'verificationStatus', 'createdAt', 'updatedAt'
+                       ]) &&
+                       (!('xpPoints' in incoming()) || incoming().xpPoints <= 100) &&
+                       (!('perkBalance' in incoming()) || incoming().perkBalance <= 100) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().role == existing().role &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidDelta('xpPoints', 500) &&
+                       isValidDelta('perkBalance', 500) &&
+                       isValidDelta('lifetimePerkEarned', 500) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'fullName', 'handle', 'primaryDivision', 'specialty', 'bio', 'avatarColorIndex',
+                         'city', 'phone', 'headline', 'experienceYears', 'portfolioUrl',
+                         'workingProfessional', 'companyName', 'jobTitle', 'workDomain',
+                         'xpPoints', 'streakCount', 'longestStreak', 'lastGoalDate',
+                         'perkBalance', 'lifetimePerkEarned', 'unlockedBadges', 'redeemedPerks',
+                         'verificationStatus', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      // ---------- /users/{userId}/verifications/{docId} ----------
+
+      match /verifications/{docId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(docId) &&
+                         request.auth.uid == userId &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'documentType', 'issuer', 'maskedNumber',
+                           'checklistReadable', 'checklistNameMatches', 'checklistValidDate',
+                           'checklistCompleted', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'documentType', 'issuer', 'maskedNumber',
+                           'expiryDate', 'fileName', 'localPreviewUri',
+                           'checklistReadable', 'checklistNameMatches', 'checklistValidDate',
+                           'checklistCompleted', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidVerification(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(docId) &&
+                         request.auth.uid == userId &&
+                         isValidVerification(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'documentType', 'issuer', 'maskedNumber', 'expiryDate',
+                           'fileName', 'localPreviewUri',
+                           'checklistReadable', 'checklistNameMatches', 'checklistValidDate',
+                           'checklistCompleted', 'status', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(docId) && request.auth.uid == userId;
+      }
+
+      // ---------- /users/{userId}/dailyProgress/{dateKey} ----------
+
+      match /dailyProgress/{dateKey} {
+        allow get, list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidDateKey(dateKey) &&
+                         request.auth.uid == userId &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().dateKey == dateKey &&
+                         incoming().keys().hasAll([
+                           'userId', 'dateKey', 'completedGoalIds',
+                           'xpEarnedToday', 'creditsEarnedToday', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'dateKey', 'completedGoalIds',
+                           'xpEarnedToday', 'creditsEarnedToday', 'updatedAt'
+                         ]) &&
+                         isValidDailyProgress(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidDateKey(dateKey) &&
+                         request.auth.uid == userId &&
+                         isValidDailyProgress(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().dateKey == existing().dateKey &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'completedGoalIds', 'xpEarnedToday', 'creditsEarnedToday', 'updatedAt'
+                         ]);
+
+        allow delete: if false;
+      }
+
+      // ---------- /users/{userId}/walletLedger/{txId} (Append-Only Ledger) ----------
+
+      match /walletLedger/{txId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(txId) &&
+                         request.auth.uid == userId &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'type', 'title', 'amount', 'balanceAfter', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'type', 'title', 'amount', 'balanceAfter', 'referenceId', 'createdAt'
+                         ]) &&
+                         isValidWalletTx(incoming());
+
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------- /referrals/{referralId} (Company Job Referrals) ----------
+
+    match /referrals/{referralId} {
+      allow get: if isSignedIn() && isValidId(referralId) &&
+                    (existing().active == true || existing().ownerId == request.auth.uid);
+
+      // Client queries MUST filter by whereEqualTo("active", true) OR whereEqualTo("ownerId", uid).
+      allow list: if isSignedIn() &&
+                     (existing().active == true || existing().ownerId == request.auth.uid);
+
+      // Only opted-in Working Professionals can publish company referrals.
+      allow create: if isSignedIn() &&
+                       isValidId(referralId) &&
+                       incoming().keys().hasAll([
+                         'ownerId', 'ownerName', 'ownerAvatarColorIndex',
+                         'companyName', 'jobTitle', 'category', 'location',
+                         'workMode', 'experienceLevel', 'perkBonusLabel',
+                         'perkCreditsReward', 'description', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerId', 'ownerName', 'ownerAvatarColorIndex',
+                         'companyName', 'jobTitle', 'category', 'location',
+                         'workMode', 'experienceLevel', 'perkBonusLabel',
+                         'perkCreditsReward', 'description', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().ownerId == request.auth.uid &&
+                       isWorkingPro(request.auth.uid) &&
+                       isValidReferral(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(referralId) &&
+                       existing().ownerId == request.auth.uid &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidReferral(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'ownerName', 'ownerAvatarColorIndex', 'companyName', 'jobTitle',
+                         'category', 'location', 'workMode', 'experienceLevel',
+                         'perkBonusLabel', 'perkCreditsReward', 'description', 'active', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(referralId) && existing().ownerId == request.auth.uid;
+    }
+
+    // ---------- /referralRequests/{requestId} (Scoped Referral Applications) ----------
+
+    match /referralRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) &&
+                    request.auth.uid in existing().memberUids;
+
+      // Client queries MUST include .whereArrayContains("memberUids", uid).
+      allow list: if isSignedIn() &&
+                     request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().keys().hasAll([
+                         'referralId', 'companyName', 'jobTitle',
+                         'ownerId', 'ownerName', 'requesterId', 'requesterName',
+                         'memberUids', 'introNote', 'status', 'rewardAwarded',
+                         'perkCreditsReward', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'referralId', 'companyName', 'jobTitle',
+                         'ownerId', 'ownerName', 'requesterId', 'requesterName',
+                         'memberUids', 'introNote', 'portfolioUrl', 'status',
+                         'rewardAwarded', 'perkCreditsReward', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().requesterId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().rewardAwarded == false &&
+                       isValidReferralRequest(incoming()) &&
+                       exists(/databases/$(database)/documents/referrals/$(incoming().referralId)) &&
+                       get(/databases/$(database)/documents/referrals/$(incoming().referralId)).data.ownerId == incoming().ownerId &&
+                       get(/databases/$(database)/documents/referrals/$(incoming().referralId)).data.active == true &&
+                       get(/databases/$(database)/documents/referrals/$(incoming().referralId)).data.perkCreditsReward == incoming().perkCreditsReward;
+
+      allow update: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidReferralRequest(incoming()) &&
+                       existing().status in ['PENDING', 'REFERRED', 'INTERVIEWING'] &&
+                       incoming().referralId == existing().referralId &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().requesterId == existing().requesterId &&
+                       incoming().memberUids == existing().memberUids &&
+                       incoming().perkCreditsReward == existing().perkCreditsReward &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rewardAwarded', 'updatedAt']) &&
+                       (
+                         (request.auth.uid == existing().ownerId &&
+                          existing().status == 'PENDING' &&
+                          incoming().status in ['REFERRED', 'DECLINED']) ||
+                         (request.auth.uid == existing().ownerId &&
+                          existing().status == 'REFERRED' &&
+                          incoming().status in ['INTERVIEWING', 'HIRED', 'DECLINED']) ||
+                         (request.auth.uid == existing().ownerId &&
+                          existing().status == 'INTERVIEWING' &&
+                          incoming().status in ['HIRED', 'DECLINED']) ||
+                         (request.auth.uid == existing().requesterId &&
+                          existing().status == 'PENDING' &&
+                          incoming().status == 'CANCELLED' &&
+                          incoming().rewardAwarded == existing().rewardAwarded)
+                       ) &&
+                       // rewardAwarded can only stay unchanged or flip false -> true once
+                       (incoming().rewardAwarded == existing().rewardAwarded ||
+                        (existing().rewardAwarded == false &&
+                         incoming().rewardAwarded == true &&
+                         request.auth.uid == existing().ownerId &&
+                         incoming().status in ['REFERRED', 'HIRED']));
+
+      allow delete: if false;
+    }
+
+    // ---------- /listings/{listingId} (Two-Division Catalog) ----------
+
+    match /listings/{listingId} {
+      allow get: if isSignedIn() && isValidId(listingId) &&
+                    (existing().active == true || existing().ownerId == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+                     (existing().active == true || existing().ownerId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(listingId) &&
+                       incoming().keys().hasAll([
+                         'ownerId', 'ownerName', 'ownerRole', 'ownerAvatarColorIndex',
+                         'division', 'title', 'category', 'description',
+                         'level', 'format', 'durationLabel', 'feeLabel',
+                         'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerId', 'ownerName', 'ownerRole', 'ownerAvatarColorIndex',
+                         'division', 'title', 'category', 'description',
+                         'level', 'format', 'durationLabel', 'feeLabel',
+                         'amount', 'location', 'mode',
+                         'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().ownerId == request.auth.uid &&
+                       isValidListing(incoming()) &&
+                       hasRoleDoc(request.auth.uid) &&
+                       roleOf(request.auth.uid) == incoming().ownerRole &&
+                       ((roleOf(request.auth.uid) == 'TEACHER' && incoming().division == 'HOME_TUTORING') ||
+                        (roleOf(request.auth.uid) == 'SKILL_SHARER' && incoming().division == 'SKILL_SHARE'));
+
+      allow update: if isSignedIn() &&
+                       isValidId(listingId) &&
+                       isValidListing(incoming()) &&
+                       existing().ownerId == request.auth.uid &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().ownerRole == existing().ownerRole &&
+                       incoming().division == existing().division &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'ownerName', 'ownerAvatarColorIndex', 'title', 'category', 'description',
+                         'level', 'format', 'durationLabel', 'feeLabel',
+                         'amount', 'location', 'mode', 'active', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(listingId) && existing().ownerId == request.auth.uid;
+    }
+
+    // ---------- /sessions/{sessionId} (Scoped Participant Bookings) ----------
+
+    match /sessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId) &&
+                    request.auth.uid in existing().memberUids;
+
+      allow list: if isSignedIn() &&
+                     request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(sessionId) &&
+                       incoming().keys().hasAll([
+                         'listingId', 'listingTitle', 'listingCategory',
+                         'hostId', 'hostName', 'hostAvatarColorIndex',
+                         'requesterId', 'requesterName', 'requesterAvatarColorIndex',
+                         'memberUids', 'division', 'preferredSlot', 'message',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'listingId', 'listingTitle', 'listingCategory',
+                         'hostId', 'hostName', 'hostAvatarColorIndex',
+                         'requesterId', 'requesterName', 'requesterAvatarColorIndex',
+                         'memberUids', 'division', 'preferredSlot', 'message',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().requesterId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       isValidSession(incoming()) &&
+                       exists(/databases/$(database)/documents/listings/$(incoming().listingId)) &&
+                       get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.ownerId == incoming().hostId &&
+                       get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.division == incoming().division &&
+                       get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.active == true &&
+                       hasRoleDoc(request.auth.uid) &&
+                       (roleOf(request.auth.uid) == 'STUDENT' ||
+                        (roleOf(request.auth.uid) == 'SKILL_SHARER' && incoming().division == 'SKILL_SHARE'));
+
+      allow update: if isSignedIn() &&
+                       isValidId(sessionId) &&
+                       isValidSession(incoming()) &&
+                       existing().status in ['PENDING', 'ACCEPTED'] &&
+                       incoming().listingId == existing().listingId &&
+                       incoming().hostId == existing().hostId &&
+                       incoming().requesterId == existing().requesterId &&
+                       incoming().memberUids == existing().memberUids &&
+                       incoming().division == existing().division &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                       (
+                         (request.auth.uid == existing().hostId &&
+                          existing().status == 'PENDING' &&
+                          incoming().status in ['ACCEPTED', 'DECLINED']) ||
+                         (request.auth.uid == existing().hostId &&
+                          existing().status == 'ACCEPTED' &&
+                          incoming().status == 'COMPLETED') ||
+                         (request.auth.uid == existing().requesterId &&
+                          existing().status == 'PENDING' &&
+                          incoming().status == 'CANCELLED')
+                       );
+
+      allow delete: if false;
+
+      match /notes/{noteId} {
+        allow get: if isSignedIn() && isValidId(sessionId) && isValidId(noteId) &&
+                      request.auth.uid in existing().memberUids;
+
+        allow list: if isSignedIn() && isValidId(sessionId) &&
+                       request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(sessionId) &&
+                         isValidId(noteId) &&
+                         incoming().keys().hasAll([
+                           'sessionId', 'authorId', 'authorName', 'authorRole',
+                           'memberUids', 'noteType', 'content', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'sessionId', 'authorId', 'authorName', 'authorRole',
+                           'memberUids', 'noteType', 'content', 'createdAt'
+                         ]) &&
+                         incoming().sessionId == sessionId &&
+                         incoming().authorId == request.auth.uid &&
+                         isValidSessionNote(incoming()) &&
+                         exists(/databases/$(database)/documents/sessions/$(sessionId)) &&
+                         get(/databases/$(database)/documents/sessions/$(sessionId)).data.status in ['PENDING', 'ACCEPTED', 'COMPLETED'] &&
+                         incoming().memberUids == get(/databases/$(database)/documents/sessions/$(sessionId)).data.memberUids &&
+                         request.auth.uid in incoming().memberUids &&
+                         hasRoleDoc(request.auth.uid) &&
+                         roleOf(request.auth.uid) == incoming().authorRole &&
+                         (
+                           (request.auth.uid == get(/databases/$(database)/documents/sessions/$(sessionId)).data.hostId &&
+                            incoming().authorRole == 'TEACHER' &&
+                            incoming().noteType in ['HOMEWORK', 'MENTOR_FEEDBACK']) ||
+                           (request.auth.uid == get(/databases/$(database)/documents/sessions/$(sessionId)).data.hostId &&
+                            incoming().authorRole == 'SKILL_SHARER' &&
+                            incoming().noteType == 'MENTOR_FEEDBACK') ||
+                           (request.auth.uid == get(/databases/$(database)/documents/sessions/$(sessionId)).data.requesterId &&
+                            incoming().noteType == 'STUDENT_REFLECTION')
+                         );
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

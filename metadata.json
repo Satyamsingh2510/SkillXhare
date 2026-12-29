@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "SkillShare",
+  "description": "Offline home tutoring and skill-sharing studio with two learning divisions and role-based dashboard permissions.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

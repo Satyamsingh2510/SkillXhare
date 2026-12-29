@@ -1,0 +1,238 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated SkillShare user profile with immutable RBAC role, extended account details, Working Professional toggle, progression stats, and Perk Wallet summary.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "handle": { "type": "string" },
+        "role": { "type": "string", "enum": ["STUDENT", "TEACHER", "SKILL_SHARER"] },
+        "primaryDivision": { "type": "string", "enum": ["HOME_TUTORING", "SKILL_SHARE"] },
+        "specialty": { "type": "string" },
+        "bio": { "type": "string" },
+        "avatarColorIndex": { "type": "integer" },
+        "city": { "type": "string" },
+        "phone": { "type": "string" },
+        "headline": { "type": "string" },
+        "experienceYears": { "type": "integer" },
+        "portfolioUrl": { "type": "string" },
+        "workingProfessional": { "type": "boolean" },
+        "companyName": { "type": "string" },
+        "jobTitle": { "type": "string" },
+        "workDomain": { "type": "string" },
+        "xpPoints": { "type": "integer" },
+        "streakCount": { "type": "integer" },
+        "longestStreak": { "type": "integer" },
+        "lastGoalDate": { "type": "string" },
+        "perkBalance": { "type": "integer" },
+        "lifetimePerkEarned": { "type": "integer" },
+        "unlockedBadges": { "type": "array" },
+        "redeemedPerks": { "type": "array" },
+        "verificationStatus": { "type": "string", "enum": ["NONE", "PENDING_REVIEW", "CHECKLIST_COMPLETE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "handle", "role", "primaryDivision", "avatarColorIndex", "createdAt", "updatedAt"]
+    },
+    "DocumentVerification": {
+      "title": "DocumentVerification",
+      "description": "User-submitted verification metadata, local Photo Picker preview reference, and 3-point self-check status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "documentType": { "type": "string", "enum": ["GOVERNMENT_ID", "ACADEMIC_DEGREE", "TEACHING_CERTIFICATE", "EMPLOYMENT_BADGE"] },
+        "issuer": { "type": "string" },
+        "maskedNumber": { "type": "string" },
+        "expiryDate": { "type": "string" },
+        "fileName": { "type": "string" },
+        "localPreviewUri": { "type": "string" },
+        "checklistReadable": { "type": "boolean" },
+        "checklistNameMatches": { "type": "boolean" },
+        "checklistValidDate": { "type": "boolean" },
+        "checklistCompleted": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["PENDING_REVIEW", "CHECKLIST_COMPLETE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "documentType", "issuer", "maskedNumber", "checklistReadable", "checklistNameMatches", "checklistValidDate", "checklistCompleted", "status", "createdAt", "updatedAt"]
+    },
+    "DailyProgress": {
+      "title": "DailyProgress",
+      "description": "Daily completed goal IDs and bounded XP/credits earned on a specific calendar date.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "completedGoalIds": { "type": "array" },
+        "xpEarnedToday": { "type": "integer" },
+        "creditsEarnedToday": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dateKey", "completedGoalIds", "xpEarnedToday", "creditsEarnedToday", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Append-only Perk Wallet ledger record for streak rewards, goal rewards, referral bonuses, and perk redemptions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["EARN_GOAL", "EARN_STREAK", "EARN_REFERRAL", "REDEEM_PERK"] },
+        "title": { "type": "string" },
+        "amount": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "referenceId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "title", "amount", "balanceAfter", "createdAt"]
+    },
+    "JobReferral": {
+      "title": "JobReferral",
+      "description": "Company job referral posted by an opted-in Working Professional with work perk credits.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "ownerAvatarColorIndex": { "type": "integer" },
+        "companyName": { "type": "string" },
+        "jobTitle": { "type": "string" },
+        "category": { "type": "string" },
+        "location": { "type": "string" },
+        "workMode": { "type": "string" },
+        "experienceLevel": { "type": "string" },
+        "perkBonusLabel": { "type": "string" },
+        "perkCreditsReward": { "type": "integer" },
+        "description": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "ownerAvatarColorIndex", "companyName", "jobTitle", "category", "location", "workMode", "experienceLevel", "perkBonusLabel", "perkCreditsReward", "description", "active", "createdAt", "updatedAt"]
+    },
+    "ReferralRequest": {
+      "title": "ReferralRequest",
+      "description": "Scoped job referral request between a candidate and a Working Professional referrer.",
+      "type": "object",
+      "properties": {
+        "referralId": { "type": "string" },
+        "companyName": { "type": "string" },
+        "jobTitle": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "requesterId": { "type": "string" },
+        "requesterName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "introNote": { "type": "string" },
+        "portfolioUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "REFERRED", "INTERVIEWING", "HIRED", "DECLINED", "CANCELLED"] },
+        "rewardAwarded": { "type": "boolean" },
+        "perkCreditsReward": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referralId", "companyName", "jobTitle", "ownerId", "ownerName", "requesterId", "requesterName", "memberUids", "introNote", "status", "rewardAwarded", "perkCreditsReward", "createdAt", "updatedAt"]
+    },
+    "Listing": {
+      "title": "Listing",
+      "description": "Home Tutoring lesson or Skill Share workshop owned by a Teacher or Skill-Sharer.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "ownerRole": { "type": "string", "enum": ["TEACHER", "SKILL_SHARER"] },
+        "ownerAvatarColorIndex": { "type": "integer" },
+        "division": { "type": "string", "enum": ["HOME_TUTORING", "SKILL_SHARE"] },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "level": { "type": "string" },
+        "format": { "type": "string" },
+        "durationLabel": { "type": "string" },
+        "feeLabel": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "ownerRole", "ownerAvatarColorIndex", "division", "title", "category", "description", "level", "format", "durationLabel", "feeLabel", "active", "createdAt", "updatedAt"]
+    },
+    "SessionRequest": {
+      "title": "SessionRequest",
+      "description": "Private session booking scoped to exactly two participants (hostId and requesterId).",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string" },
+        "listingTitle": { "type": "string" },
+        "listingCategory": { "type": "string" },
+        "hostId": { "type": "string" },
+        "hostName": { "type": "string" },
+        "hostAvatarColorIndex": { "type": "integer" },
+        "requesterId": { "type": "string" },
+        "requesterName": { "type": "string" },
+        "requesterAvatarColorIndex": { "type": "integer" },
+        "memberUids": { "type": "array" },
+        "division": { "type": "string", "enum": ["HOME_TUTORING", "SKILL_SHARE"] },
+        "preferredSlot": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED", "COMPLETED", "CANCELLED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "listingTitle", "listingCategory", "hostId", "hostName", "hostAvatarColorIndex", "requesterId", "requesterName", "requesterAvatarColorIndex", "memberUids", "division", "preferredSlot", "message", "status", "createdAt", "updatedAt"]
+    },
+    "SessionNote": {
+      "title": "SessionNote",
+      "description": "Immutable homework, feedback, or reflection note inside a session.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorRole": { "type": "string", "enum": ["STUDENT", "TEACHER", "SKILL_SHARER"] },
+        "memberUids": { "type": "array" },
+        "noteType": { "type": "string", "enum": ["HOMEWORK", "MENTOR_FEEDBACK", "STUDENT_REFLECTION"] },
+        "content": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "authorId", "authorName", "authorRole", "memberUids", "noteType", "content", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private authenticated user profile with immutable RBAC role, Working Professional toggle, progression, and Perk Wallet summary."
+    },
+    "/users/{userId}/verifications/{docId}": {
+      "schema": { "$ref": "#/entities/DocumentVerification" },
+      "description": "Owner-scoped document verification submissions and checklist state."
+    },
+    "/users/{userId}/dailyProgress/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyProgress" },
+      "description": "Owner-scoped daily goals completion logs."
+    },
+    "/users/{userId}/walletLedger/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Immutable owner-scoped Perk Wallet transaction ledger."
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/JobReferral" },
+      "description": "Company job referrals published by opted-in Working Professionals."
+    },
+    "/referralRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ReferralRequest" },
+      "description": "Job referral applications scoped to ownerId and requesterId via memberUids."
+    },
+    "/listings/{listingId}": {
+      "schema": { "$ref": "#/entities/Listing" },
+      "description": "Two-division catalog of Home Tutoring lessons and Skill Share workshops."
+    },
+    "/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/SessionRequest" },
+      "description": "Private booking requests scoped strictly to hostId and requesterId."
+    },
+    "/sessions/{sessionId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/SessionNote" },
+      "description": "Immutable session notes (homework, mentor feedback, student reflections)."
+    }
+  }
+}
